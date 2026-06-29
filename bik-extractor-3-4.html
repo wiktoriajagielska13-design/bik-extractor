@@ -1,0 +1,876 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>BIK Extractor 3.4 — stabilny hybrydowy — filtr zamkniętych</title>
+
+  <!--
+    BIK Extractor 3.4 — stabilny hybrydowy
+    Jeden plik HTML. Działa w przeglądarce, bez Pythona i bez EXE.
+
+    Biblioteki ładowane z CDN:
+    - PDF.js: wyłącznie do odczytu surowego tekstu z PDF
+    - docx: do wygenerowania pliku DOCX w przeglądarce
+    - FileSaver: do zapisania DOCX
+  -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://unpkg.com/docx@8.5.0/build/index.umd.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+
+  <style>
+    :root {
+      --bg: #f6f7fb;
+      --card: #ffffff;
+      --text: #16181d;
+      --muted: #606779;
+      --border: #d9deea;
+      --primary: #1f5eff;
+      --primary-dark: #1647c7;
+      --danger: #b00020;
+      --ok: #147a3d;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: Arial, Helvetica, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+
+    .wrap {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 28px 18px 48px;
+    }
+
+    .hero {
+      background: linear-gradient(135deg, #15213c, #243b78);
+      color: white;
+      padding: 28px;
+      border-radius: 18px;
+      margin-bottom: 18px;
+      box-shadow: 0 12px 30px rgba(17, 24, 39, 0.18);
+    }
+
+    h1 {
+      margin: 0 0 8px;
+      font-size: 30px;
+      line-height: 1.15;
+    }
+
+    .hero p {
+      margin: 0;
+      max-width: 900px;
+      opacity: 0.92;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 18px;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+      box-shadow: 0 8px 24px rgba(17, 24, 39, 0.06);
+    }
+
+    label {
+      display: block;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+
+    input[type="file"] {
+      width: 100%;
+      padding: 14px;
+      border: 1px dashed #aab4cc;
+      border-radius: 12px;
+      background: #fbfcff;
+    }
+
+    .buttons {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    button {
+      appearance: none;
+      border: 0;
+      border-radius: 10px;
+      padding: 11px 15px;
+      font-weight: 700;
+      cursor: pointer;
+      color: white;
+      background: var(--primary);
+      transition: 0.15s ease;
+    }
+
+    button:hover { background: var(--primary-dark); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .secondary {
+      background: #384152;
+    }
+
+    .secondary:hover {
+      background: #252b38;
+    }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+      margin-top: 14px;
+    }
+
+    .stat {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      background: #fbfcff;
+    }
+
+    .stat strong {
+      display: block;
+      font-size: 24px;
+      margin-bottom: 2px;
+    }
+
+    .stat span {
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .status {
+      margin-top: 14px;
+      padding: 12px;
+      border-radius: 12px;
+      background: #eef3ff;
+      border: 1px solid #ccd9ff;
+      color: #1a376f;
+      white-space: pre-wrap;
+    }
+
+    .status.error {
+      background: #fff1f1;
+      border-color: #ffc7c7;
+      color: var(--danger);
+    }
+
+    .status.ok {
+      background: #edf9f1;
+      border-color: #c2eccf;
+      color: var(--ok);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 12px;
+      font-size: 14px;
+    }
+
+    th, td {
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      padding: 10px 8px;
+      vertical-align: top;
+    }
+
+    th {
+      background: #f2f5fb;
+      font-size: 13px;
+    }
+
+    tbody tr:hover {
+      background: #fafcff;
+    }
+
+    .small {
+      font-size: 13px;
+      color: var(--muted);
+      margin-top: 10px;
+    }
+
+    details {
+      margin-top: 14px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      background: #fbfcff;
+    }
+
+    summary {
+      cursor: pointer;
+      font-weight: 700;
+    }
+
+    textarea {
+      width: 100%;
+      min-height: 260px;
+      margin-top: 10px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      font-family: Consolas, Monaco, monospace;
+      font-size: 12px;
+      resize: vertical;
+    }
+
+    .warn {
+      color: #8a5700;
+      background: #fff8e5;
+      border: 1px solid #ffe0a3;
+      padding: 10px;
+      border-radius: 10px;
+      margin-top: 10px;
+    }
+
+    @media (max-width: 720px) {
+      h1 { font-size: 24px; }
+      .hero, .card { padding: 16px; }
+      table { font-size: 12px; }
+      th, td { padding: 8px 6px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <section class="hero">
+      <h1>BIK Extractor 3.4 — stabilny hybrydowy</h1>
+      <p>Wersja stabilna z filtrem zamkniętych: oprócz bramki sekcji każdy rekord musi mieć etykietę „Data zamknięcia” albo „Data sprzedaży”, więc rekordy z „W trakcie spłaty” są odrzucane.</p>
+    </section>
+
+    <section class="grid">
+      <div class="card">
+        <label for="pdfFile">Wgraj raport BIK PDF</label>
+        <input id="pdfFile" type="file" accept="application/pdf,.pdf" />
+
+        <div class="buttons">
+          <button id="readBtn">Odczytaj PDF i wyciągnij dane</button>
+          <button id="docxBtn" disabled>Eksportuj do DOCX</button>
+          <button id="clearBtn" class="secondary">Wyczyść</button>
+        </div>
+
+        <div class="stats">
+          <div class="stat"><strong id="recordCount">0</strong><span>znalezionych rekordów</span></div>
+          <div class="stat"><strong id="pageCount">0</strong><span>odczytanych stron PDF</span></div>
+          <div class="stat"><strong id="stopStatus">—</strong><span>status zatrzymania sekcji</span></div>
+        </div>
+
+        <div id="status" class="status">Wgraj plik PDF i kliknij „Odczytaj PDF i wyciągnij dane”.</div>
+        <div class="warn">Narzędzie zbiera rekordy po „Rozpoczęcie kredytu:”, ale do wyniku wpuszcza tylko te bloki, w których występuje „Data zamknięcia” albo „Data sprzedaży”. To zabezpiecza przed zaciąganiem sekcji „W trakcie spłaty”.</div>
+      </div>
+
+      <div class="card">
+        <h2>Podgląd tabeli</h2>
+        <div class="small">Kolumny: pożyczkodawca, data zawarcia, spłacona kwota, data spłaty.</div>
+        <div style="overflow:auto;">
+          <table id="resultTable">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Pożyczkodawca</th>
+                <th>Data zawarcia</th>
+                <th>Spłacona kwota</th>
+                <th>Data spłaty</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Diagnostyka</h2>
+        <div class="small">Pomocne, gdy PDF ma nietypowy układ. Możesz sprawdzić, czy w tekście są etykiety „Rozpoczęcie kredytu”, „Wartość początkowa”, „Limit kredytowy”, „Data zamknięcia” lub „Data sprzedaży”.</div>
+        <details>
+          <summary>Pokaż oczyszczony tekst PDF</summary>
+          <textarea id="cleanText" readonly></textarea>
+        </details>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+    const PRODUCT_TYPES = [
+      "Kredyt na zakup towarów i usług",
+      "Kredyt gotówkowy",
+      "Kredyt odnawialny",
+      "Kredyt ratalny",
+      "Kredyt hipoteczny",
+      "Kredyt mieszkaniowy",
+      "Kredyt konsolidacyjny",
+      "Karta kredytowa",
+      "Limit kredytowy",
+      "Limit w koncie",
+      "Pożyczka gotówkowa",
+      "Pożyczka ratalna",
+      "Pożyczka",
+      "Leasing",
+      "Debet w rachunku",
+      "Rachunek oszczędnościowo-rozliczeniowy"
+    ];
+
+    let extractedRows = [];
+    let lastCleanText = "";
+    let lastPageCount = 0;
+    let stoppedBeforePrivateSection = false;
+    let startedRecentClosedSection = false;
+
+    const $ = (id) => document.getElementById(id);
+
+    function setStatus(message, type = "") {
+      const box = $("status");
+      box.textContent = message;
+      box.className = "status" + (type ? " " + type : "");
+    }
+
+    function normalizePolishText(text) {
+      return String(text || "")
+        .replace(/\u00a0/g, " ")
+        .replace(/[ \t]+/g, " ")
+        .replace(/\s+\n/g, "\n")
+        .replace(/\n\s+/g, "\n")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim();
+    }
+
+    function compactForDetection(text) {
+      return normalizePolishText(text)
+        .toLowerCase()
+        .replace(/\s+/g, " ")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "");
+    }
+
+    function isPrivateClosedSectionLine(line) {
+      const s = compactForDetection(line);
+      return s.includes("zamkniete widoczne tylko dla ciebie") ||
+        (s.includes("zamkniete") && s.includes("widoczne") && s.includes("tylko") && s.includes("dla ciebie"));
+    }
+
+    function isInProgressSectionLine(line) {
+      const s = compactForDetection(line);
+      return s.includes("w trakcie splaty") || (s.includes("trakcie") && s.includes("splaty"));
+    }
+
+    function isRecentClosedWindow(lines, index) {
+      // Nie szukamy nagłówka jako jednego ciągu. BIK potrafi rozbić go na kilka elementów/linijek.
+      // Dlatego składamy krótkie okno wokół bieżącej linii i sprawdzamy obecność słów-kluczy.
+      const from = Math.max(0, index - 3);
+      const to = Math.min(lines.length - 1, index + 8);
+      const window = compactForDetection(lines.slice(from, to + 1).join(" "));
+
+      const hasClosed = window.includes("zamkniete");
+      const hasLast5Years = (window.includes("ciagu") || window.includes("ostatnich")) && window.includes("5") && window.includes("lat");
+      const isPrivate = window.includes("widoczne") && window.includes("tylko") && window.includes("dla ciebie");
+      const isActive = window.includes("w trakcie splaty") || (window.includes("trakcie") && window.includes("splaty"));
+
+      return hasClosed && hasLast5Years && !isPrivate && !isActive;
+    }
+
+    function sliceToRecentClosedSection(rawLines) {
+      startedRecentClosedSection = false;
+      stoppedBeforePrivateSection = false;
+
+      let start = -1;
+      for (let i = 0; i < rawLines.length; i++) {
+        if (isPrivateClosedSectionLine(rawLines[i])) break;
+        if (isRecentClosedWindow(rawLines, i)) {
+          start = i;
+          startedRecentClosedSection = true;
+          break;
+        }
+      }
+
+      if (start < 0) {
+        return [];
+      }
+
+      const out = [];
+      for (let i = start; i < rawLines.length; i++) {
+        if (isPrivateClosedSectionLine(rawLines[i])) {
+          stoppedBeforePrivateSection = true;
+          break;
+        }
+        // dodatkowy bezpiecznik: gdyby PDF przestawił elementy, nie wpuszczamy aktywnej sekcji jako początku danych
+        if (i > start && isInProgressSectionLine(rawLines[i]) && out.length < 8) continue;
+        out.push(rawLines[i]);
+      }
+      return out;
+    }
+
+    function isJunkLine(line) {
+      const s = normalizePolishText(line);
+      const c = compactForDetection(s);
+      if (!s) return true;
+
+      const junkPatterns = [
+        /^raport$/i,
+        /^pesel\b/i,
+        /^stan z dnia\b/i,
+        /^godzina\b/i,
+        /^najbardziej aktualny raport/i,
+        /^dostepny$/i,
+        /^dostępny$/i,
+        /^jest na bik\.pl$/i,
+        /^©?\s*biuro informacji kredytowej/i,
+        /^biuro informacji kredytowej/i,
+        /^strona\s+\d+\s*(z|\/)?\s*\d*$/i,
+        /^\d+\s*(z|\/)\s*\d+$/i,
+        /^\d+$/,
+        /^www\.bik\.pl$/i,
+        /^bik\.pl$/i
+      ];
+
+      if (junkPatterns.some(rx => rx.test(s))) return true;
+      if (c.includes("najbardziej aktualny raport") && c.includes("bik.pl")) return true;
+      if (c.includes("biuro informacji kredytowej") && c.length < 90) return true;
+      return false;
+    }
+
+    function looksLikeProductType(line) {
+      const c = compactForDetection(line);
+      return PRODUCT_TYPES.some(type => c === compactForDetection(type) || c.includes(compactForDetection(type)));
+    }
+
+    function cleanLines(rawText) {
+      const normalized = normalizePolishText(rawText);
+      const sourceLines = normalized.split(/\n+/).map(x => normalizePolishText(x)).filter(Boolean);
+      const lines = [];
+
+      for (const line of sourceLines) {
+        if (isPrivateClosedSectionLine(line)) {
+          lines.push("Zamknięte widoczne tylko dla Ciebie");
+          break;
+        }
+        if (!isJunkLine(line)) lines.push(line);
+      }
+      return lines;
+    }
+
+    function lineHasStart(line) {
+      return compactForDetection(line).includes("rozpoczecie kredytu");
+    }
+
+    const DATE_RX = /\b\d{2}\.\d{2}\.\d{4}\b/;
+    const STRICT_AMOUNT_WITH_CURRENCY_RX = /(^|[^0-9.])([0-9]{1,3}(?:[ \u00a0]?\d{3})*(?:[,.]\d{2})?|\d+)(\s*(?:PLN|zł|zl))\b/i;
+    const LOOSE_AMOUNT_RX = /(^|[^0-9.])([0-9]{1,3}(?:[ \u00a0]?\d{3})*(?:[,.]\d{2})?|\d+)\b/i;
+
+    function extractDateAfterStart(text) {
+      const s = normalizePolishText(text);
+      let m = s.match(/Rozpoczęcie\s+kredytu\s*:?\s*(\d{2}\.\d{2}\.\d{4})/i);
+      if (m) return m[1];
+
+      // Awaryjnie: PDF potrafi przenieść datę do kolejnej linii po etykiecie.
+      const idx = compactForDetection(s).indexOf("rozpoczecie kredytu");
+      if (idx >= 0) {
+        m = s.slice(idx).match(DATE_RX);
+        if (m) return m[0];
+      }
+      return "";
+    }
+
+    function isDateLikeNumber(s) {
+      return /\b\d{1,2}\.\d{1,2}\.\d{4}\b/.test(String(s));
+    }
+
+    function normalizeAmount(amount) {
+      let s = normalizePolishText(amount)
+        .replace(/\u00a0/g, " ")
+        .replace(/\s+/g, " ")
+        .replace(/^(^|[^0-9])/, "")
+        .trim();
+
+      if (isDateLikeNumber(s)) return "";
+
+      const withCurrency = s.match(/([0-9]{1,3}(?:[ \u00a0]?\d{3})*(?:[,.]\d{2})?|\d+)\s*(PLN|zł|zl)\b/i);
+      if (withCurrency) s = withCurrency[1] + " PLN";
+      else {
+        const loose = s.match(/([0-9]{1,3}(?:[ \u00a0]?\d{3})*(?:[,.]\d{2})?|\d+)\b/i);
+        if (!loose) return "";
+        s = loose[1] + " PLN";
+      }
+      return s.replace(/\s+/g, " ").replace(/zł|zl/i, "PLN").trim();
+    }
+
+    function findAmountInSegment(segment, allowNoCurrency = false) {
+      const text = normalizePolishText(segment || "");
+      if (!text || isDateLikeNumber(text)) return "";
+
+      let m = text.match(STRICT_AMOUNT_WITH_CURRENCY_RX);
+      if (m && m[2] && !isDateLikeNumber(m[2])) return normalizeAmount(m[2] + " PLN");
+
+      if (allowNoCurrency) {
+        m = text.match(LOOSE_AMOUNT_RX);
+        if (m && m[2] && !isDateLikeNumber(m[2])) return normalizeAmount(m[2] + " PLN");
+      }
+      return "";
+    }
+
+    function amountFromLineOrNeighbours(lines, labelIndex) {
+      const labelLine = lines[labelIndex] || "";
+      const cLabel = compactForDetection(labelLine);
+
+      // Najpierw bierzemy fragment dokładnie po właściwej etykiecie, nie po pierwszym dwukropku w linii.
+      const labelMatch = labelLine.match(/(?:Wartość\s+początkowa|Wartosc\s+poczatkowa|Limit\s+kredytowy)\s*:?\s*(.*)$/i);
+      if (labelMatch) {
+        const amount = findAmountInSegment(labelMatch[1], true);
+        if (amount) return amount;
+      }
+
+      // Jeśli PDF rozdzielił etykietę i wartość, szukamy tylko w bardzo bliskim sąsiedztwie.
+      const candidates = [];
+      for (let j = labelIndex + 1; j <= Math.min(lines.length - 1, labelIndex + 3); j++) candidates.push(lines[j]);
+      for (let j = labelIndex - 1; j >= Math.max(0, labelIndex - 2); j--) candidates.push(lines[j]);
+
+      for (const candidate of candidates) {
+        const c = compactForDetection(candidate);
+        if (c.includes("data zamkniecia") || c.includes("data sprzedazy") || c.includes("rozpoczecie kredytu")) continue;
+        if (DATE_RX.test(candidate)) continue;
+        const amount = findAmountInSegment(candidate, false);
+        if (amount) return amount;
+      }
+      return "";
+    }
+
+    function extractAmount(recordText) {
+      const lines = recordText.split("\n").map(normalizePolishText).filter(Boolean);
+      for (let i = 0; i < lines.length; i++) {
+        const c = compactForDetection(lines[i]);
+        if (c.includes("wartosc poczatkowa") || c.includes("limit kredytowy")) {
+          const amount = amountFromLineOrNeighbours(lines, i);
+          if (amount) return amount;
+        }
+      }
+
+      // Awaryjnie dla tekstu sklejonego w jedną linię.
+      const patterns = [
+        /(?:Wartość\s+początkowa|Wartosc\s+poczatkowa)\s*:?\s*([^|\n]{0,80})/i,
+        /Limit\s+kredytowy\s*:?\s*([^|\n]{0,80})/i
+      ];
+      for (const rx of patterns) {
+        const m = String(recordText).match(rx);
+        if (m) {
+          const amount = findAmountInSegment(m[1], true);
+          if (amount) return amount;
+        }
+      }
+      return "";
+    }
+
+    function extractDateNearCloseLabel(recordText, startDate = "") {
+      const lines = recordText.split("\n").map(normalizePolishText).filter(Boolean);
+      const allDates = [];
+      const addDate = (date, idx, reason, score) => {
+        if (!date) return;
+        if (startDate && date === startDate) return;
+        // Nie bierzemy dat ewidentnie z linii rozpoczęcia kredytu.
+        const c = compactForDetection(lines[idx] || "");
+        if (c.includes("rozpoczecie kredytu")) return;
+        allDates.push({ date, idx, reason, score });
+      };
+
+      // 1) Najbardziej pewne: data w tej samej linii co etykieta albo tuż nad/pod etykietą.
+      for (let i = 0; i < lines.length; i++) {
+        const c = compactForDetection(lines[i]);
+        const isCloseLabel = c.includes("data zamkniecia") || c.includes("data sprzedazy");
+        if (!isCloseLabel) continue;
+
+        const sameLineDates = lines[i].match(/\b\d{2}\.\d{2}\.\d{4}\b/g) || [];
+        for (const d of sameLineDates) addDate(d, i, "ta sama linia co Data zamknięcia/sprzedaży", 100);
+
+        // BIK często układa: data w linii NAD etykietą. Najpierw góra, potem dół.
+        for (let dist = 1; dist <= 10; dist++) {
+          const up = i - dist;
+          if (up >= 0) {
+            const upDates = lines[up].match(/\b\d{2}\.\d{2}\.\d{4}\b/g) || [];
+            for (const d of upDates) addDate(d, up, "nad etykietą Data zamknięcia/sprzedaży", 90 - dist);
+          }
+          const down = i + dist;
+          if (down < lines.length) {
+            const downDates = lines[down].match(/\b\d{2}\.\d{2}\.\d{4}\b/g) || [];
+            for (const d of downDates) addDate(d, down, "pod etykietą Data zamknięcia/sprzedaży", 80 - dist);
+          }
+        }
+      }
+
+      if (allDates.length) {
+        allDates.sort((a, b) => b.score - a.score);
+        return allDates[0].date;
+      }
+
+      // 2) Awaryjnie: jeśli PDF zgubił etykietę w odczycie, bierzemy ostatnią sensowną datę w obrębie rekordu,
+      // ale nadal wykluczamy datę rozpoczęcia kredytu.
+      const fallback = [];
+      for (let i = 0; i < lines.length; i++) {
+        const c = compactForDetection(lines[i]);
+        if (c.includes("rozpoczecie kredytu")) continue;
+        if (c.includes("wartosc poczatkowa") || c.includes("limit kredytowy")) continue;
+        const dates = lines[i].match(/\b\d{2}\.\d{2}\.\d{4}\b/g) || [];
+        for (const d of dates) {
+          if (startDate && d === startDate) continue;
+          fallback.push({ date: d, idx: i });
+        }
+      }
+      return fallback.length ? fallback[fallback.length - 1].date : "";
+    }
+
+    function isBadLenderCandidate(line) {
+      const c = compactForDetection(line);
+      if (!line || isJunkLine(line) || looksLikeProductType(line)) return true;
+      if (DATE_RX.test(line)) return true;
+      if (lineHasStart(line)) return true;
+      if (c.includes("wartosc poczatkowa") || c.includes("limit kredytowy")) return true;
+      if (c.includes("data zamkniecia") || c.includes("data sprzedazy")) return true;
+      if (c.includes("kwota pozostala") || c.includes("termin splaty") || c.includes("saldo")) return true;
+      if (/^[0-9 .,]+(?:PLN|zł|zl)?$/i.test(line)) return true;
+      return false;
+    }
+
+    function findLender(lines, startIndex) {
+      // Najczęściej pożyczkodawca jest bezpośrednio nad typem produktu i startem kredytu.
+      for (let i = startIndex - 1; i >= Math.max(0, startIndex - 12); i--) {
+        const line = lines[i];
+        if (isBadLenderCandidate(line)) continue;
+        return line;
+      }
+      return "";
+    }
+
+    function buildRecordBlocks(lines) {
+      const blocks = [];
+      for (let i = 0; i < lines.length; i++) {
+        if (isPrivateClosedSectionLine(lines[i])) break;
+        if (!lineHasStart(lines[i])) continue;
+
+        let end = lines.length;
+        for (let j = i + 1; j < lines.length; j++) {
+          if (isPrivateClosedSectionLine(lines[j]) || lineHasStart(lines[j])) {
+            end = j;
+            break;
+          }
+        }
+
+        const preStart = Math.max(0, i - 8);
+        const blockLines = lines.slice(preStart, end);
+        blocks.push({ startIndex: i, lines: blockLines, text: blockLines.join("\n") });
+      }
+      return blocks;
+    }
+
+    function hasCloseLabel(text) {
+      const c = compactForDetection(text);
+      return c.includes("data zamkniecia") || c.includes("data sprzedazy");
+    }
+
+    function extractRecordsFromText(rawText) {
+      const rawLines = normalizePolishText(rawText).split(/\n+/).map(normalizePolishText).filter(Boolean);
+      const sectionLines = sliceToRecentClosedSection(rawLines);
+
+      if (!startedRecentClosedSection) {
+        lastCleanText = rawLines.join("\n");
+        $("cleanText").value = lastCleanText;
+        return [];
+      }
+
+      const lines = cleanLines(sectionLines.join("\n"));
+      lastCleanText = lines.join("\n");
+      $("cleanText").value = lastCleanText;
+
+      const blocks = buildRecordBlocks(lines);
+      const records = [];
+
+      for (const block of blocks) {
+        const recordText = block.text;
+
+        // Najważniejszy bezpiecznik 3.4:
+        // rekordy aktywne z sekcji „W trakcie spłaty” zwykle mają „Rozpoczęcie kredytu”,
+        // ale NIE mają etykiety „Data zamknięcia” ani „Data sprzedaży”.
+        // Dlatego bez tej etykiety blok nie trafia do tabeli.
+        if (!hasCloseLabel(recordText)) continue;
+
+        const localStart = block.lines.findIndex(lineHasStart);
+        const globalStartIndex = block.startIndex;
+        const startLine = lines[globalStartIndex] || block.lines[localStart] || "";
+        const lender = findLender(lines, globalStartIndex);
+        const startDate = extractDateAfterStart(startLine) || extractDateAfterStart(recordText);
+
+        records.push({
+          lender: lender,
+          startDate: startDate,
+          paidAmount: extractAmount(recordText),
+          closingDate: extractDateNearCloseLabel(recordText, startDate)
+        });
+      }
+
+      return records.filter(row => row.lender || row.startDate || row.paidAmount || row.closingDate);
+    }
+
+    async function readPdfText(file) {
+      const arrayBuffer = await file.arrayBuffer();
+      const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+      lastPageCount = pdf.numPages;
+      let fullText = "";
+
+      for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+        const page = await pdf.getPage(pageNum);
+        const content = await page.getTextContent();
+        let prevY = null;
+        let line = "";
+        const lines = [];
+
+        const items = content.items
+          .map(item => ({ str: item.str, x: item.transform[4], y: item.transform[5] }))
+          .filter(item => normalizePolishText(item.str));
+
+        items.sort((a, b) => {
+          const yDiff = b.y - a.y;
+          if (Math.abs(yDiff) > 3) return yDiff;
+          return a.x - b.x;
+        });
+
+        for (const item of items) {
+          if (prevY === null || Math.abs(item.y - prevY) <= 3) {
+            line += (line ? " " : "") + item.str;
+          } else {
+            lines.push(line);
+            line = item.str;
+          }
+          prevY = item.y;
+        }
+        if (line) lines.push(line);
+        fullText += "\n" + lines.join("\n");
+      }
+      return normalizePolishText(fullText);
+    }
+
+    function renderTable(rows) {
+      const tbody = $("resultTable").querySelector("tbody");
+      tbody.innerHTML = "";
+
+      rows.forEach((row, index) => {
+        const tr = document.createElement("tr");
+        const values = [index + 1, row.lender, row.startDate, row.paidAmount, row.closingDate];
+        values.forEach(value => {
+          const td = document.createElement("td");
+          td.textContent = value || "—";
+          tr.appendChild(td);
+        });
+        tbody.appendChild(tr);
+      });
+
+      $("recordCount").textContent = String(rows.length);
+      $("pageCount").textContent = String(lastPageCount || 0);
+      $("stopStatus").textContent = stoppedBeforePrivateSection ? "OK" : "Nie wykryto";
+      $("docxBtn").disabled = rows.length === 0;
+    }
+
+    async function handleRead() {
+      const file = $("pdfFile").files[0];
+      if (!file) {
+        setStatus("Najpierw wgraj plik PDF.", "error");
+        return;
+      }
+
+      try {
+        setStatus("Odczytuję PDF i analizuję rekordy…");
+        extractedRows = [];
+        renderTable([]);
+
+        const rawText = await readPdfText(file);
+        extractedRows = extractRecordsFromText(rawText);
+        renderTable(extractedRows);
+
+        const missing = extractedRows.filter(r => !r.paidAmount || !r.closingDate).length;
+        let message = `Gotowe. Znaleziono rekordów: ${extractedRows.length}.`;
+        if (startedRecentClosedSection) message += "\nStart: wykryto sekcję „Zamknięte w ciągu ostatnich 5 lat” po słowach w sąsiednich liniach.";
+        else message += "\nUwaga: nie wykryto sekcji „Zamknięte w ciągu ostatnich 5 lat”, więc nie zaciągnięto wcześniejszych rekordów z „W trakcie spłaty”.";
+        if (stoppedBeforePrivateSection) message += "\nStop: parsowanie zatrzymane przed sekcją „Zamknięte widoczne tylko dla Ciebie”.";
+        else message += "\nUwaga: nie wykryto sekcji końcowej „Zamknięte widoczne tylko dla Ciebie”.";
+        if (missing) message += `\nUwaga: ${missing} rekordów nadal ma pustą kwotę lub datę spłaty — sprawdź diagnostykę tekstu PDF.`;
+
+        setStatus(message, extractedRows.length ? "ok" : "error");
+      } catch (err) {
+        console.error(err);
+        setStatus("Nie udało się odczytać PDF. Sprawdź, czy plik nie jest zaszyfrowany albo skanem bez warstwy tekstowej.\n\nSzczegóły: " + (err.message || err), "error");
+      }
+    }
+
+    async function exportDocx() {
+      if (!extractedRows.length) {
+        setStatus("Brak danych do eksportu.", "error");
+        return;
+      }
+
+      const { Document, Packer, Paragraph, Table, TableRow, TableCell, WidthType, TextRun, HeadingLevel } = docx;
+
+      const headerCells = ["Lp.", "Pożyczkodawca", "Data zawarcia", "Spłacona kwota", "Data spłaty"].map(text =>
+        new TableCell({
+          children: [new Paragraph({ children: [new TextRun({ text, bold: true })] })],
+          shading: { fill: "EAF0FF" }
+        })
+      );
+
+      const bodyRows = extractedRows.map((row, index) => new TableRow({
+        children: [
+          String(index + 1),
+          row.lender || "",
+          row.startDate || "",
+          row.paidAmount || "",
+          row.closingDate || ""
+        ].map(text => new TableCell({ children: [new Paragraph(String(text))] }))
+      }));
+
+      const table = new Table({
+        width: { size: 100, type: WidthType.PERCENTAGE },
+        rows: [new TableRow({ children: headerCells }), ...bodyRows]
+      });
+
+      const doc = new Document({
+        sections: [{
+          children: [
+            new Paragraph({ text: "BIK Extractor 3.4 — stabilny hybrydowy", heading: HeadingLevel.TITLE }),
+            new Paragraph("Sekcja: Zamknięte w ciągu ostatnich 5 lat"),
+            new Paragraph(`Liczba znalezionych rekordów: ${extractedRows.length}`),
+            new Paragraph(" "),
+            table
+          ]
+        }]
+      });
+
+      const blob = await Packer.toBlob(doc);
+      saveAs(blob, "BIK_Extractor_3_4_zamkniete_5_lat.docx");
+    }
+
+    function clearAll() {
+      extractedRows = [];
+      lastCleanText = "";
+      lastPageCount = 0;
+      stoppedBeforePrivateSection = false;
+      $("pdfFile").value = "";
+      $("cleanText").value = "";
+      renderTable([]);
+      $("stopStatus").textContent = "—";
+      setStatus("Wyczyszczono. Wgraj plik PDF i kliknij „Odczytaj PDF i wyciągnij dane”.");
+    }
+
+    $("readBtn").addEventListener("click", handleRead);
+    $("docxBtn").addEventListener("click", exportDocx);
+    $("clearBtn").addEventListener("click", clearAll);
+  </script>
+</body>
+</html>
