@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>BIK Extractor 3.4 — stabilny hybrydowy — filtr zamkniętych</title>
+  <title>BIK Extractor 4.0 — parser blokowy</title>
 
   <!--
-    BIK Extractor 3.4 — stabilny hybrydowy
+    BIK Extractor 4.0 — parser blokowy
     Jeden plik HTML. Działa w przeglądarce, bez Pythona i bez EXE.
 
     Biblioteki ładowane z CDN:
@@ -247,7 +247,7 @@
 <body>
   <div class="wrap">
     <section class="hero">
-      <h1>BIK Extractor 3.4 — stabilny hybrydowy</h1>
+      <h1>BIK Extractor 4.0 — parser blokowy</h1>
       <p>Wersja stabilna z filtrem zamkniętych: oprócz bramki sekcji każdy rekord musi mieć etykietę „Data zamknięcia” albo „Data sprzedaży”, więc rekordy z „W trakcie spłaty” są odrzucane.</p>
     </section>
 
@@ -269,7 +269,7 @@
         </div>
 
         <div id="status" class="status">Wgraj plik PDF i kliknij „Odczytaj PDF i wyciągnij dane”.</div>
-        <div class="warn">Narzędzie zbiera rekordy po „Rozpoczęcie kredytu:”, ale do wyniku wpuszcza tylko te bloki, w których występuje „Data zamknięcia” albo „Data sprzedaży”. To zabezpiecza przed zaciąganiem sekcji „W trakcie spłaty”.</div>
+        <div class="warn">Wersja 4.0 wycina każdy rekord jako osobny blok: od własnego „Rozpoczęcie kredytu:” do następnego „Rozpoczęcie kredytu:”. Dzięki temu kwota i data spłaty nie powinny przesuwać się z poprzedniego rekordu.</div>
       </div>
 
       <div class="card">
@@ -293,9 +293,9 @@
 
       <div class="card">
         <h2>Diagnostyka</h2>
-        <div class="small">Pomocne, gdy PDF ma nietypowy układ. Możesz sprawdzić, czy w tekście są etykiety „Rozpoczęcie kredytu”, „Wartość początkowa”, „Limit kredytowy”, „Data zamknięcia” lub „Data sprzedaży”.</div>
+        <div class="small">Pomocne, gdy PDF ma nietypowy układ. Diagnostyka pokazuje oczyszczony tekst oraz bloki rekordów, z których parser wyciągnął dane.</div>
         <details>
-          <summary>Pokaż oczyszczony tekst PDF</summary>
+          <summary>Pokaż diagnostykę parsera</summary>
           <textarea id="cleanText" readonly></textarea>
         </details>
       </div>
@@ -652,6 +652,10 @@
     }
 
     function buildRecordBlocks(lines) {
+      // Architektura 4.0: rekord = dokładnie fragment od własnego „Rozpoczęcie kredytu”
+      // do następnego „Rozpoczęcie kredytu” albo do sekcji prywatnej.
+      // Nie dodajemy linii nad rekordem do parsowania kwoty i daty zamknięcia, bo to powodowało
+      // przesuwanie danych z poprzedniego rekordu. Pożyczkodawcę pobieramy osobno z linii przed startem.
       const blocks = [];
       for (let i = 0; i < lines.length; i++) {
         if (isPrivateClosedSectionLine(lines[i])) break;
@@ -665,9 +669,14 @@
           }
         }
 
-        const preStart = Math.max(0, i - 8);
-        const blockLines = lines.slice(preStart, end);
-        blocks.push({ startIndex: i, lines: blockLines, text: blockLines.join("\n") });
+        const recordLines = lines.slice(i, end);
+        blocks.push({
+          startIndex: i,
+          endIndex: end,
+          lines: recordLines,
+          text: recordLines.join("\n"),
+          lenderContext: lines.slice(Math.max(0, i - 10), i).join("\n")
+        });
       }
       return blocks;
     }
@@ -693,29 +702,56 @@
 
       const blocks = buildRecordBlocks(lines);
       const records = [];
+      const diagnosticParts = [
+        "BIK Extractor 4.0 — diagnostyka bloków",
+        "Liczba wykrytych bloków po frazie „Rozpoczęcie kredytu”: " + blocks.length,
+        "",
+        "OCZYSZCZONY TEKST SEKCJI:",
+        lines.join("\n"),
+        "",
+        "BLOKI REKORDÓW:"
+      ];
 
       for (const block of blocks) {
         const recordText = block.text;
 
-        // Najważniejszy bezpiecznik 3.4:
+        // Najważniejszy bezpiecznik 4.0:
         // rekordy aktywne z sekcji „W trakcie spłaty” zwykle mają „Rozpoczęcie kredytu”,
         // ale NIE mają etykiety „Data zamknięcia” ani „Data sprzedaży”.
         // Dlatego bez tej etykiety blok nie trafia do tabeli.
         if (!hasCloseLabel(recordText)) continue;
 
-        const localStart = block.lines.findIndex(lineHasStart);
         const globalStartIndex = block.startIndex;
-        const startLine = lines[globalStartIndex] || block.lines[localStart] || "";
+        const startLine = lines[globalStartIndex] || block.lines[0] || "";
         const lender = findLender(lines, globalStartIndex);
         const startDate = extractDateAfterStart(startLine) || extractDateAfterStart(recordText);
+        const paidAmount = extractAmount(recordText);
+        const closingDate = extractDateNearCloseLabel(recordText, startDate);
 
         records.push({
           lender: lender,
           startDate: startDate,
-          paidAmount: extractAmount(recordText),
-          closingDate: extractDateNearCloseLabel(recordText, startDate)
+          paidAmount: paidAmount,
+          closingDate: closingDate,
+          diagnostic: [
+            "POŻYCZKODAWCA Z KONTEKSTU:",
+            lender || "—",
+            "",
+            "KONTEKST NAD REKORDEM:",
+            block.lenderContext || "—",
+            "",
+            "BLOK REKORDU ANALIZOWANY W 4.0:",
+            recordText
+          ].join("\n")
         });
       }
+
+      records.forEach((r, idx) => {
+        diagnosticParts.push("\n──────────── REKORD " + (idx + 1) + " ────────────");
+        diagnosticParts.push(r.diagnostic || "");
+      });
+      lastCleanText = diagnosticParts.join("\n");
+      $("cleanText").value = lastCleanText;
 
       return records.filter(row => row.lender || row.startDate || row.paidAmount || row.closingDate);
     }
@@ -843,7 +879,7 @@
       const doc = new Document({
         sections: [{
           children: [
-            new Paragraph({ text: "BIK Extractor 3.4 — stabilny hybrydowy", heading: HeadingLevel.TITLE }),
+            new Paragraph({ text: "BIK Extractor 4.0 — parser blokowy", heading: HeadingLevel.TITLE }),
             new Paragraph("Sekcja: Zamknięte w ciągu ostatnich 5 lat"),
             new Paragraph(`Liczba znalezionych rekordów: ${extractedRows.length}`),
             new Paragraph(" "),
@@ -853,7 +889,7 @@
       });
 
       const blob = await Packer.toBlob(doc);
-      saveAs(blob, "BIK_Extractor_3_4_zamkniete_5_lat.docx");
+      saveAs(blob, "BIK_Extractor_4_0_zamkniete_5_lat.docx");
     }
 
     function clearAll() {
